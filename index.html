@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F8F8F8">
+<title>Cover Your Assets</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@700&family=Libre+Franklin:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#F8F8F8;color:#121212;font-family:'Libre Franklin',system-ui,sans-serif}
+main{max-width:440px;margin:0 auto;padding:20px;display:flex;flex-direction:column;gap:14px}
+h1,h2,.slab{font-family:'Zilla Slab',Georgia,serif;font-weight:700;margin:0}
+h1{font-size:28px;text-align:center}h2{font-size:24px}
+button,input{font:inherit;color:#121212}
+button{cursor:pointer;border:0}
+.btn{min-height:52px;border-radius:26px;background:#121212;color:#fff;font-weight:700;width:100%}
+.ghost{background:#fff;color:#121212;border:2px solid #121212}
+.card{border-radius:18px;padding:20px 22px;box-shadow:0 5px 0 -1px #D6D6D6;text-align:left;display:block;width:100%}
+.card b{display:block;font-family:'Zilla Slab',Georgia,serif;font-size:26px}
+.y{background:#F9DB22}.p{background:#A99CF0}.b{background:#96BEFC}.t{background:#B0DFD8}.o{background:#F4B393}.g{background:#D6D9DD}.d{background:#F5D565}.w{background:#fff}
+input[type=text],input[type=number]{width:100%;min-height:52px;border:2px solid #121212;border-radius:14px;padding:0 14px;background:#fff;font-size:18px}
+.row{display:flex;gap:8px;align-items:center}.row>*{flex:1}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:44px;padding:0 18px;border-radius:22px;border:2px solid #121212;background:#fff;font-weight:700}
+.chip[aria-pressed=true]{background:#121212;color:#fff}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.tile{min-height:104px;border-radius:16px;box-shadow:0 5px 0 -1px #D6D6D6;font-weight:700}
+.tile span{display:block;font-family:'Zilla Slab',Georgia,serif;font-size:44px}
+.total{text-align:center;font-size:42px}
+.bar{height:10px;background:#E6E6E6;border-radius:5px;overflow:hidden}.bar i{display:block;height:100%;background:#121212}
+.code{background:#121212;color:#fff;border-radius:8px;padding:6px 12px;font-weight:700;letter-spacing:2px}
+#sheet{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center}
+#sheet[hidden]{display:none}
+#sheet>div{width:100%;max-width:440px;background:#fff;border-radius:24px 24px 0 0;padding:24px;display:flex;flex-direction:column;gap:16px;text-align:center}
+#sheet input[type=number]{width:130px;align-self:center;text-align:center;font-size:40px;min-height:72px}
+#sheet input[type=range]{width:100%;height:44px;accent-color:#121212}
+#msg{position:fixed;left:16px;right:16px;bottom:16px;max-width:408px;margin:0 auto;background:#121212;color:#fff;border-radius:12px;padding:14px;text-align:center}
+#msg:empty{display:none}
+p{margin:0}ul{margin:0;padding-left:20px;line-height:1.6}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<div id="sheet" hidden><div role="dialog" aria-modal="true" aria-labelledby="sl">
+<h2 id="sl"></h2>
+<input id="sn" type="number" min="0" max="20" inputmode="numeric" aria-label="Number of cards">
+<input id="sr" type="range" min="0" max="20" aria-label="Number of cards slider">
+<button class="btn" id="sd">Done</button>
+</div></div>
+<div id="msg" aria-live="polite"></div>
+<script src="config.js"></script>
+<script>
+const LABELS=['$5k','$10k','$15k','$20k','Silver $25k','Gold $50k'],COLORS=['t','b','p','o','g','d'],VALUES=[5000,10000,15000,20000,25000,50000],GOAL=1000000;
+const $=s=>document.querySelector(s),app=$('#app');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=n=>'$'+n.toLocaleString('en-US');
+const get=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
+const put=(k,v)=>{try{v===null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){}};
+let token=get('cya-token');
+if(!token){token=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');put('cya-token',token)}
+let code=get('cya-code'),game=null,screen='home',sel=null,editRound=null,draft=null,draftKey='',mode='own',timer,seq=0;
+
+function say(t){const m=$('#msg');m.textContent=t;clearTimeout(timer);timer=setTimeout(()=>m.textContent='',3500)}
+async function call(action,extra){
+  const r=await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({action,token,code,...extra})});
+  const j=await r.json();if(j.error)throw new Error(j.error);return j;
+}
+async function act(action,extra){
+  try{const n=++seq;const j=await call(action,extra);if(n===seq&&j.code){game=j;code=j.code;put('cya-code',code)}return j}
+  catch(e){say(e.message==='Failed to fetch'?'No connection. Try again.':e.message)}
+}
+function forget(){code=null;game=null;draft=null;draftKey='';editRound=null;sel=null;put('cya-code',null)}
+function go(s){screen=s;render();scrollTo(0,0)}
+const back=(to='home',label='Back')=>`<button class="btn ghost" data-go="${to}">${label}</button>`;
+
+function canEdit(id){return game.isHost||(game.mode==='own'&&game.me===id)}
+function handTotal(c){return c.reduce((s,n,i)=>s+n*VALUES[i],0)}
+function loadDraft(){
+  const ids=game.players.map(p=>p.id).filter(canEdit);
+  if(!ids.includes(sel))sel=ids.includes(game.me)?game.me:ids[0];
+  if(editRound!==null&&editRound>game.round)editRound=null;
+  const r=editRound===null?game.round:editRound;
+  const key=game.code+':'+sel+':'+r;
+  if(key!==draftKey){draftKey=key;draft=((game.rounds[r]||{})[sel]||[0,0,0,0,0,0]).slice()}
+  return r;
+}
+
+const views={
+home:()=>`<h1>Cover Your Assets</h1><p style="text-align:center">${game?'A game is in progress.':'Start a game or join one.'}</p>
+${game?`<button class="card d" data-go="board"><b>Resume game</b>Code ${game.code}</button>`:''}
+<button class="card y" data-go="new"><b>New game</b>Host a table and share the code.</button>
+<button class="card p" data-go="join"><b>Join game</b>Enter the code from your host.</button>
+<button class="card t" data-go="rules"><b>Rules</b>Settle the argument.</button>`,
+new:()=>`<h2>New game</h2><label for="name">Your name</label><input id="name" type="text" maxlength="16">
+<p class="slab">Who enters scores?</p>
+<button class="card ${mode==='own'?'t':'w'}" data-mode="own" aria-pressed="${mode==='own'}"><b>Everyone</b>Players use their own phones. You can fix any score.</button>
+<button class="card ${mode==='host'?'y':'w'}" data-mode="host" aria-pressed="${mode==='host'}"><b>Only me</b>You enter every score. Others can watch.</button>
+<button class="btn" data-do="create">Start game</button>${back()}`,
+join:()=>`<h2>Join game</h2><label for="code">Game code</label><input id="code" type="text" inputmode="numeric" maxlength="5">
+<label for="name">Your name</label><input id="name" type="text" maxlength="16">
+<button class="btn" data-do="join">Join</button>${back()}`,
+rules:()=>`<h2>Quick rules</h2><div class="card w"><ul>
+<li>Make a set from a matching pair, or match the top discard. Silver and Gold are wild.</li>
+<li>Each new set stacks on your last one and protects it.</li>
+<li>Only the top set can be stolen. Challenge with a match or a wild; the last card played takes the set.</li>
+<li>When the cards run out, add up your stack.</li>
+<li>First to $1,000,000 wins. If several pass it in the same hand, highest total wins.</li></ul></div>${back()}`,
+board:()=>{
+  const ps=game.players.slice().sort((a,b)=>b.total-a.total),win=game.players.find(p=>p.id===game.winner);
+  const saved=game.rounds[game.round]||{},any=game.players.some(p=>canEdit(p.id));
+  return `<div class="row"><h2>Scoreboard</h2><span class="code" style="flex:0">${game.code}</span></div>
+${win?`<div class="card y" style="text-align:center"><b>${esc(win.name)} wins!</b>${money(win.total)}</div>`:`<p>Hand ${game.round+1}. Share the code so others can ${game.mode==='own'?'join':'watch'}.</p>`}
+${ps.map(p=>`<div class="card w"><div class="row"><span style="font-weight:700">${esc(p.name)}</span><span style="text-align:right">${money(p.total)}</span></div>
+<div class="bar" style="margin:8px 0"><i style="width:${Math.min(100,p.total/GOAL*100)}%"></i></div>
+<p style="font-size:13px">${saved[p.id]?'Saved this hand':'Not saved yet'}</p></div>`).join('')}
+${any?'<button class="btn" data-go="hand">Enter a hand</button>':'<p style="text-align:center">The host is entering scores.</p>'}
+${game.isHost?`<div class="row"><input id="add" type="text" maxlength="16" placeholder="Add a player" aria-label="Player name"><button class="btn ghost" data-do="add" style="flex:0 0 90px">Add</button></div>
+${game.players.filter(p=>p.id!==game.me).length?`<div class="chips">${game.players.filter(p=>p.id!==game.me).map(p=>`<button class="chip" data-remove="${p.id}">Remove ${esc(p.name)}</button>`).join('')}</div>`:''}
+<button class="btn ghost" data-do="end">End game and clear scores</button>`:'<button class="btn ghost" data-do="leave">Leave game</button>'}
+${back('home','Home')}`},
+hand:()=>{
+  const r=loadDraft();
+  if(sel===undefined)return `<p>You can't enter scores in this game.</p>${back('board','Scoreboard')}`;
+  const who=game.players.find(p=>p.id===sel),eds=game.players.filter(p=>canEdit(p.id));
+  return `<div class="row"><h2>${r===game.round?'Your hand':'Fix a hand'}</h2><span class="code" style="flex:0">${game.code}</span></div>
+${game.isHost?`<div class="chips">${eds.map(p=>`<button class="chip" data-sel="${p.id}" aria-pressed="${p.id===sel}">${esc(p.name)}</button>`).join('')}</div>`:''}
+${game.round>0?`<div class="chips">${Array.from({length:game.round+1},(_,i)=>`<button class="chip" data-round="${i}" aria-pressed="${i===r}">Hand ${i+1}</button>`).join('')}</div>`:''}
+<div class="card y" style="text-align:center"><p>${esc(who.name)}, hand ${r+1}</p><div class="slab total">${money(handTotal(draft))}</div></div>
+<div class="grid">${LABELS.map((l,i)=>`<button class="tile ${COLORS[i]}" data-tile="${i}">${l}<span>${draft[i]}</span></button>`).join('')}</div>
+<p style="text-align:center;font-size:13px">Tap a number to change it.</p>
+<button class="btn" data-do="save">Save hand</button>${back('board','Scoreboard')}`}
+};
+
+function render(){
+  if(!game&&(screen==='board'||screen==='hand'))screen='home';
+  const keep={};app.querySelectorAll('input').forEach(i=>keep[i.id]=i.value);
+  const focus=document.activeElement&&document.activeElement.id;
+  app.innerHTML=views[screen]();app.dataset.screen=screen;
+  for(const id in keep){const el=document.getElementById(id);if(el)el.value=keep[id]}
+  if(focus&&document.getElementById(focus))document.getElementById(focus).focus();
+}
+
+let tile=0;
+function setCount(v){draft[tile]=Math.max(0,Math.min(20,Math.floor(Number(v)||0)));$('#sr').value=draft[tile];if(document.activeElement!==$('#sn'))$('#sn').value=draft[tile];render()}
+$('#sn').addEventListener('input',e=>setCount(e.target.value));
+$('#sr').addEventListener('input',e=>{$('#sn').blur();setCount(e.target.value)});
+$('#sd').addEventListener('click',()=>$('#sheet').hidden=true);
+
+let busy=false;
+app.addEventListener('click',async e=>{
+  const b=e.target.closest('button');if(!b||busy)return;
+  const d=b.dataset;
+  if(d.go){if(d.go==='hand'){draftKey='';editRound=null}return go(d.go)}
+  if(d.mode){mode=d.mode;return render()}
+  if(d.sel){sel=Number(d.sel);return render()}
+  if(d.round){editRound=Number(d.round)===game.round?null:Number(d.round);return render()}
+  if(d.tile){tile=Number(d.tile);$('#sl').textContent=LABELS[tile]+' cards';$('#sn').value=$('#sr').value=draft[tile];$('#sheet').hidden=false;return}
+  busy=true;b.disabled=true;
+  try{
+    if(d.do==='create'){const name=$('#name').value.trim();if(!name)return say('Enter your name.');
+      forget();if(await act('create',{name,mode}))go('board')}
+    else if(d.do==='join'){const c=$('#code').value.replace(/\D/g,''),name=$('#name').value.trim();
+      if(c.length!==5)return say('Enter the 5-digit code.');if(!name)return say('Enter your name.');
+      forget();code=c;if(await act('join',{name}))go('board');else code=null}
+    else if(d.do==='add'){const name=$('#add').value.trim();if(!name)return say('Enter a name.');
+      if(await act('add',{name})){$('#add').value='';render()}}
+    else if(d.remove){if(confirm('Remove this player and their scores?')&&await act('remove',{player:Number(d.remove)}))render()}
+    else if(d.do==='save'){const r=editRound===null?game.round:editRound;
+      if(await act('hand',{player:sel,round:r,counts:draft})){draftKey='';editRound=null;say('Hand saved.');go('board')}}
+    else if(d.do==='end'){if(confirm('End the game and clear all scores?')&&await act('end')){forget();go('home')}}
+    else if(d.do==='leave'){forget();go('home')}
+  }finally{busy=false;b.disabled=false}
+});
+
+async function poll(){
+  if(code&&!busy&&!document.hidden){
+    const n=++seq,asked=code;
+    try{const j=await call('get');
+      if(n===seq&&asked===code){const changed=JSON.stringify(j)!==JSON.stringify(game);game=j;
+        if(changed&&(screen==='board'||screen==='home'||(screen==='hand'&&$('#sheet').hidden)))render()}}
+    catch(e){if(e.message==='No game with that code.'&&asked===code){forget();say('The game has ended.');go('home')}}
+  }
+}
+setInterval(poll,3000);
+document.addEventListener('visibilitychange',poll);
+render();poll();
+</script>
+</body>
+</html>
