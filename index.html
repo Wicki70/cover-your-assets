@@ -39,6 +39,7 @@ input[type=text],input[type=number]{width:100%;min-height:52px;border:2px solid 
 #sheet input[type=range]{width:100%;height:44px;accent-color:#121212}
 #msg{position:fixed;left:16px;right:16px;bottom:16px;max-width:408px;margin:0 auto;background:#121212;color:#fff;border-radius:12px;padding:14px;text-align:center}
 #msg:empty{display:none}
+.line{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;min-height:44px;padding:0;background:none;border-top:1px solid #E6E6E6;text-align:left}
 p{margin:0}ul{margin:0;padding-left:20px;line-height:1.6}
 </style>
 </head>
@@ -88,6 +89,17 @@ function loadDraft(){
   return r;
 }
 
+function roundsList(){
+  const out=[];
+  for(let r=game.round;r>=0;r--){
+    const hands=game.rounds[r]||{};
+    if(!Object.keys(hands).length)continue;
+    out.push(`<div class="card w"><b style="font-size:20px">Round ${r+1}</b>${game.players.map(p=>{
+      const h=hands[p.id],v=h?money(handTotal(h)):'Not saved';
+      return canEdit(p.id)?`<button class="line" data-fix="${p.id}:${r}" aria-label="${h?'Fix':'Enter'} ${esc(p.name)}, round ${r+1}"><span>${esc(p.name)}</span><span>${v} <u>${h?'Fix':'Add'}</u></span></button>`:`<div class="line"><span>${esc(p.name)}</span><span>${v}</span></div>`}).join('')}</div>`);
+  }
+  return out.length?`<h2>Rounds</h2>${out.join('')}`:'';
+}
 const views={
 home:()=>`<h1>Cover Your Assets</h1><p style="text-align:center">${game?'A game is in progress.':'Start a game or join one.'}</p>
 ${game?`<button class="card d" data-go="board"><b>Resume game</b>Code ${game.code}</button>`:''}
@@ -112,11 +124,12 @@ board:()=>{
   const ps=game.players.slice().sort((a,b)=>b.total-a.total),win=game.players.find(p=>p.id===game.winner);
   const saved=game.rounds[game.round]||{},any=game.players.some(p=>canEdit(p.id));
   return `<div class="row"><h2>Scoreboard</h2><span class="code" style="flex:0">${game.code}</span></div>
-${win?`<div class="card y" style="text-align:center"><b>${esc(win.name)} wins!</b>${money(win.total)}</div>`:`<p>Hand ${game.round+1}. Share the code so others can ${game.mode==='own'?'join':'watch'}.</p>`}
+${win?`<div class="card y" style="text-align:center"><b>${esc(win.name)} wins!</b>${money(win.total)}</div>`:`<p>Round ${game.round+1}. Share the code so others can ${game.mode==='own'?'join':'watch'}.</p>`}
 ${ps.map(p=>`<div class="card w"><div class="row"><span style="font-weight:700">${esc(p.name)}</span><span style="text-align:right">${money(p.total)}</span></div>
 <div class="bar" style="margin:8px 0"><i style="width:${Math.min(100,p.total/GOAL*100)}%"></i></div>
-<p style="font-size:13px">${saved[p.id]?'Saved this hand':'Not saved yet'}</p></div>`).join('')}
-${any?'<button class="btn" data-go="hand">Enter a hand</button>':'<p style="text-align:center">The host is entering scores.</p>'}
+<p style="font-size:13px">${saved[p.id]?'Saved this round':'Not saved yet'}</p></div>`).join('')}
+${any?`<button class="btn" data-go="hand">Enter round ${game.round+1}</button>`:'<p style="text-align:center">The host is entering scores.</p>'}
+${roundsList()}
 ${game.isHost?`<div class="row"><input id="add" type="text" maxlength="16" placeholder="Add a player" aria-label="Player name"><button class="btn ghost" data-do="add" style="flex:0 0 90px">Add</button></div>
 ${game.players.filter(p=>p.id!==game.me).length?`<div class="chips">${game.players.filter(p=>p.id!==game.me).map(p=>`<button class="chip" data-remove="${p.id}">Remove ${esc(p.name)}</button>`).join('')}</div>`:''}
 <button class="btn ghost" data-do="end">End game and clear scores</button>`:'<button class="btn ghost" data-do="leave">Leave game</button>'}
@@ -125,13 +138,13 @@ hand:()=>{
   const r=loadDraft();
   if(sel===undefined)return `<p>You can't enter scores in this game.</p>${back('board','Scoreboard')}`;
   const who=game.players.find(p=>p.id===sel),eds=game.players.filter(p=>canEdit(p.id));
-  return `<div class="row"><h2>${r===game.round?'Your hand':'Fix a hand'}</h2><span class="code" style="flex:0">${game.code}</span></div>
+  return `<div class="row"><h2>${(game.rounds[r]||{})[sel]?'Fix a score':sel===game.me?'Your score':'Enter a score'}</h2><span class="code" style="flex:0">${game.code}</span></div>
 ${game.isHost?`<div class="chips">${eds.map(p=>`<button class="chip" data-sel="${p.id}" aria-pressed="${p.id===sel}">${esc(p.name)}</button>`).join('')}</div>`:''}
-${game.round>0?`<div class="chips">${Array.from({length:game.round+1},(_,i)=>`<button class="chip" data-round="${i}" aria-pressed="${i===r}">Hand ${i+1}</button>`).join('')}</div>`:''}
-<div class="card y" style="text-align:center"><p>${esc(who.name)}, hand ${r+1}</p><div class="slab total">${money(handTotal(draft))}</div></div>
+${game.round>0?`<div class="chips">${Array.from({length:game.round+1},(_,i)=>`<button class="chip" data-round="${i}" aria-pressed="${i===r}">Round ${i+1}</button>`).join('')}</div>`:''}
+<div class="card y" style="text-align:center"><p>${esc(who.name)}, round ${r+1}</p><div class="slab total">${money(handTotal(draft))}</div></div>
 <div class="grid">${LABELS.map((l,i)=>`<button class="tile ${COLORS[i]}" data-tile="${i}">${l}<span>${draft[i]}</span></button>`).join('')}</div>
 <p style="text-align:center;font-size:13px">Tap a number to change it.</p>
-<button class="btn" data-do="save">Save hand</button>${back('board','Scoreboard')}`}
+<button class="btn" data-do="save">${(game.rounds[r]||{})[sel]?'Save changes':'Save score'}</button>${back('board','Scoreboard')}`}
 };
 
 function render(){
@@ -155,6 +168,7 @@ app.addEventListener('click',async e=>{
   const d=b.dataset;
   if(d.go){if(d.go==='hand'){draftKey='';editRound=null}return go(d.go)}
   if(d.mode){mode=d.mode;return render()}
+  if(d.fix){const[id,r]=d.fix.split(':').map(Number);sel=id;editRound=r===game.round?null:r;draftKey='';return go('hand')}
   if(d.sel){sel=Number(d.sel);return render()}
   if(d.round){editRound=Number(d.round)===game.round?null:Number(d.round);return render()}
   if(d.tile){tile=Number(d.tile);$('#sl').textContent=LABELS[tile]+' cards';$('#sn').value=$('#sr').value=draft[tile];$('#sheet').hidden=false;return}
@@ -169,7 +183,7 @@ app.addEventListener('click',async e=>{
       if(await act('add',{name})){$('#add').value='';render()}}
     else if(d.remove){if(confirm('Remove this player and their scores?')&&await act('remove',{player:Number(d.remove)}))render()}
     else if(d.do==='save'){const r=editRound===null?game.round:editRound;
-      if(await act('hand',{player:sel,round:r,counts:draft})){draftKey='';editRound=null;say('Hand saved.');go('board')}}
+      if(await act('hand',{player:sel,round:r,counts:draft})){draftKey='';editRound=null;say('Score saved.');go('board')}}
     else if(d.do==='end'){if(confirm('End the game and clear all scores?')&&await act('end')){forget();go('home')}}
     else if(d.do==='leave'){forget();go('home')}
   }finally{busy=false;b.disabled=false}
